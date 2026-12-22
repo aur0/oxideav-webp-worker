@@ -1,0 +1,6 @@
+/target/
+/worker_image_converter_benchmark.wasm
+/worker_image_converter_large_benchmark.wasm
+/worker_image_converter_decode_benchmark.wasm
+/worker_image_converter_raster_benchmark.wasm
+/worker_image_converter_raster_oxide_benchmark.wasm
