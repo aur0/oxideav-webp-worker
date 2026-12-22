@@ -1,0 +1,47 @@
+{
+  "note": "Requested Rust/WASM allocator peak during full decode + resize + WebP encode; excludes linear-memory capacity, stack, JS, and Worker runtime overhead.",
+  "results": [
+    {
+      "fixture": "raster-12mp.jpg",
+      "format": "JPEG",
+      "inputBytes": 700338,
+      "requestedHeapPeakBytes": 11837386,
+      "result": "{\"width\":4000,\"height\":3000,\"rows\":3000,\"pixelHash\":2166136261,\"outputBytes\":187000,\"outputWidth\":800,\"outputHeight\":600}"
+    },
+    {
+      "fixture": "raster-12mp-rgb.png",
+      "format": "PNG",
+      "inputBytes": 472921,
+      "requestedHeapPeakBytes": 11015145,
+      "result": "{\"width\":4000,\"height\":3000,\"rows\":3000,\"pixelHash\":2166136261,\"outputBytes\":155080,\"outputWidth\":800,\"outputHeight\":600}"
+    },
+    {
+      "fixture": "raster-24mp.jpg",
+      "format": "JPEG",
+      "inputBytes": 2637773,
+      "requestedHeapPeakBytes": 12601181,
+      "result": "{\"width\":6000,\"height\":4000,\"rows\":4000,\"pixelHash\":2166136261,\"outputBytes\":156258,\"outputWidth\":800,\"outputHeight\":533}"
+    },
+    {
+      "fixture": "raster-24mp-rgb.png",
+      "format": "PNG",
+      "inputBytes": 779888,
+      "requestedHeapPeakBytes": 10615272,
+      "result": "{\"width\":6000,\"height\":4000,\"rows\":4000,\"pixelHash\":2166136261,\"outputBytes\":140428,\"outputWidth\":800,\"outputHeight\":533}"
+    },
+    {
+      "fixture": "raster-48mp.jpg",
+      "format": "JPEG",
+      "inputBytes": 2437470,
+      "requestedHeapPeakBytes": 13574518,
+      "result": "{\"width\":8000,\"height\":6000,\"rows\":6000,\"pixelHash\":2166136261,\"outputBytes\":188514,\"outputWidth\":800,\"outputHeight\":600}"
+    },
+    {
+      "fixture": "raster-48mp-rgb.png",
+      "format": "PNG",
+      "inputBytes": 1398631,
+      "requestedHeapPeakBytes": 12823255,
+      "result": "{\"width\":8000,\"height\":6000,\"rows\":6000,\"pixelHash\":2166136261,\"outputBytes\":193036,\"outputWidth\":800,\"outputHeight\":600}"
+    }
+  ]
+}

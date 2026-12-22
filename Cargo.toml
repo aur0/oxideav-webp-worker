@@ -12,12 +12,13 @@ benchmark-memory = []
 benchmark-large-images = ["benchmark-memory"]
 benchmark-raster = ["benchmark-memory"]
 benchmark-raster-oxide = ["benchmark-raster"]
+benchmark-conversion-memory = ["benchmark-raster"]
 
 [dependencies]
-image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
-zune-jpeg = { version = "=0.5.17", default-features = false, features = ["std"] }
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
 png = "=0.18.1"
 oxideav-webp = { version = "=0.3.2", default-features = false }
+libjpeg-turbo-rs = { version = "=0.10.2", default-features = false, features = ["std"] }
 
 [profile.release]
 codegen-units = 1

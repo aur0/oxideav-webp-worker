@@ -1,5 +1,5 @@
 use std::io::Cursor;
-use zune_jpeg::{JpegDecoder, ScanlineReadStatus, ScanlineStatus, zune_core::bytestream::ZCursor};
+use libjpeg_turbo_rs::for_each_rgb_row;
 
 const MAX_SOURCE_PIXELS: u64 = 48_000_000;
 
@@ -73,7 +73,7 @@ impl Resizer {
 
 // Inspect before creating the decoder: its scanline API can otherwise silently
 // buffer progressive/CMYK JPEGs. Accept only one interleaved baseline scan.
-fn baseline_dimensions(input: &[u8]) -> Result<(usize, usize), String> {
+pub(super) fn baseline_dimensions(input: &[u8]) -> Result<(usize, usize), String> {
     let unsupported = || "Streaming JPEG requires 8-bit baseline grayscale or YCbCr, with one interleaved scan".to_string();
     let mut offset = 2usize;
     let mut frame = None;
@@ -137,27 +137,13 @@ pub(crate) fn convert(input: &[u8], quality: u32, size: u32) -> Result<Vec<u8>, 
     if input.starts_with(&[0xff, 0xd8]) {
         let (width, height) = baseline_dimensions(input)?;
         let mut resizer = Resizer::new(width, height, size)?;
-        let mut decoder = JpegDecoder::new(ZCursor::new(input));
-        let mut scanlines = decoder.scanline_output();
-        if scanlines.start().map_err(|e| e.to_string())? != ScanlineStatus::Ready {
-            return Err("JPEG decoder did not become ready".into());
-        }
-        let stride = scanlines.output_row_bytes().ok_or("JPEG output row size is unavailable")?;
-        if stride != width * 3 { return Err("JPEG decoder did not produce RGB8 rows".into()); }
-        let mut strip = vec![0u8; stride * 16];
-        loop {
-            match scanlines.read_scanlines(&mut strip, stride).map_err(|e| e.to_string())? {
-                ScanlineReadStatus::RowsProcessed { rows } => {
-                    for row in strip[..stride * rows].chunks_exact(stride) { resizer.row(row, 3)?; }
-                }
-                ScanlineReadStatus::Complete => break,
-                ScanlineReadStatus::NeedMoreInput => return Err("JPEG decoder ended early".into()),
-                _ => return Err("Unexpected JPEG scanline decoder status".into()),
-            }
-        }
-        if scanlines.finish().map_err(|e| e.to_string())? != ScanlineStatus::Complete {
-            return Err("JPEG decode did not complete".into());
-        }
+        let mut row_error = None;
+        for_each_rgb_row(input, |row| {
+            if row_error.is_none() { row_error = resizer.row(row, 3).err(); }
+            Ok(())
+        }).map_err(|e| e.to_string())?;
+        if let Some(error) = row_error { return Err(error); }
+        if resizer.rows != height { return Err("JPEG decoder ended early".into()); }
         return resizer.finish(quality);
     }
     Err("Streaming conversion supports PNG and baseline JPEG inputs; WebP inputs pass through unchanged".into())

@@ -77,6 +77,13 @@ fn convert_bytes(input: &[u8], format: u32, quality: u32) -> Result<Vec<u8>, Str
     let decoded = if input_format == ImageFormat::WebP {
         return if format == 1 { Ok(input.to_vec()) }
             else { Err("WebP inputs are passed through unchanged; conversion to PNG/JPEG is disabled".into()) };
+    } else if input_format == ImageFormat::Jpeg {
+        let info = libjpeg_turbo_rs::probe(input).map_err(|e| e.to_string())?;
+        check_dimensions(info.width as u32, info.height as u32)?;
+        let jpeg = libjpeg_turbo_rs::decompress_to(input, libjpeg_turbo_rs::PixelFormat::Rgb)
+            .map_err(|e| e.to_string())?;
+        DynamicImage::ImageRgb8(image::RgbImage::from_raw(jpeg.width as u32, jpeg.height as u32, jpeg.data)
+            .ok_or("JPEG decoder returned an invalid pixel buffer")?)
     } else {
     let mut reader = ImageReader::with_format(Cursor::new(input), input_format);
     let mut limits = image::Limits::default();
@@ -113,10 +120,9 @@ fn convert_bytes(input: &[u8], format: u32, quality: u32) -> Result<Vec<u8>, Str
                     rgb.push(((u32::from(*channel) * alpha + 255 * (255 - alpha) + 127) / 255) as u8);
                 }
             }
-            let mut output = Vec::new();
-            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut output, quality as u8)
-                .encode(&rgb, width, height, image::ExtendedColorType::Rgb8).map_err(|e| e.to_string())?;
-            Ok(output)
+            libjpeg_turbo_rs::compress(&rgb, width as usize, height as usize,
+                libjpeg_turbo_rs::PixelFormat::Rgb, quality as u8,
+                libjpeg_turbo_rs::Subsampling::S420).map_err(|e| e.to_string())
         }
         _ => unreachable!(),
     }

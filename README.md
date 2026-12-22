@@ -2,8 +2,8 @@
 
 Independent Rust WASM module with no Codex, Computer, network, or filesystem dependency.
 Supports PNG, JPEG, and WebP inputs and outputs. WebP encoding and decoding use
-oxideav-webp 0.3.2 and oxideav-vp8 0.2.9. PNG/JPEG decoding and encoding use
-image 0.25.10 with only PNG/JPEG features enabled. No native C dependencies.
+oxideav-webp 0.3.2 and oxideav-vp8 0.2.9. PNG decoding/encoding uses image 0.25.10
+with its PNG feature; JPEG decode/encode uses libjpeg-turbo-rs 0.10.2. No native C dependencies.
 
 From apps/workspace-lab:
 
@@ -31,7 +31,7 @@ to convert WebP to PNG/JPEG are rejected. The TypeScript wrapper avoids copying
 WebP input into WASM. Native hosts can call convert_resized(ptr, len, quality, size)
 with the same status-byte/result-allocation convention as convert.
 
-JPEG/PNG -> resized WebP uses png row decoding and zune-jpeg baseline scanlines,
+JPEG/PNG -> resized WebP uses png row decoding and libjpeg-turbo-rs baseline JPEG rows,
 integer box downscaling with premultiplied alpha, then OxideAV encoding (quality
 80 by default, effort 4, one thread). Source pixels are consumed in strips;
 only a destination image and one accumulator row are retained. Supported source
@@ -61,13 +61,20 @@ Neither metric includes JavaScript or total isolate memory.
   timings measured separately. Writes artifacts/image-wasm-benchmark/report.md.
 - npm.cmd run bench:decode: standalone OxideAV full-frame decode to native YUV/YUVA,
   avoiding an RGBA copy. Writes artifacts/oxideav-webp-memory/report.md.
-- npm.cmd run bench:raster (or bench:raster:oxide): streaming png row decoding and
-  zune-jpeg scanline decoding at 12/24/48 MP, box resize to 800 pixels wide, then
+- npm.cmd run bench:raster (or bench:raster:oxide): streaming png and
+  libjpeg-turbo-rs JPEG row decoding at 12/24/48 MP, box resize to 800 pixels wide, then
   OxideAV WebP quality 80 encoding. Output is validated with OxideAV decode.
   Four runs per mode: one warm-up and three measured. PNG input pixels are hashed
   against fixture-generator expectations. Progressive JPEG, CMYK, interlaced PNG,
   and photographic fixtures are not covered. Reports use raster or raster-oxide
   prefixes under artifacts/image-wasm-benchmark.
+
+- To measure complete JPEG-to-WebP and PNG-to-WebP conversion memory, run
+  `node scripts/build-conversion-memory-wasm.mjs`, then
+  `node scripts/benchmark-conversion-memory.mjs <input.jpg> <input.png> [... fixtures]`.
+  This uses the same 800px box resize and WebP encode pipeline for each input,
+  and writes `conversion-memory-report.json`. Peak is requested Rust allocator
+  bytes, not total Cloudflare isolate RAM or retained WASM linear-memory capacity.
 
 The raster benchmark uses one source strip and one premultiplied-alpha accumulator
 row plus the small destination. It averages integer pixel bins, not Lanczos.
@@ -98,5 +105,5 @@ src/codex/wasm-kernel/target, then run node --expose-gc scripts/benchmark-tiny-w
 ## Licenses
 
 oxideav-webp and oxideav-vp8: MIT. image and png: MIT OR Apache-2.0.
-The streaming JPEG decoder zune-jpeg is MIT OR Apache-2.0 OR Zlib. tiny-webp's
-separate benchmark crate is MIT OR Apache-2.0. Consult upstream license texts.
+The JPEG decoder/encoder libjpeg-turbo-rs is MIT OR Apache-2.0. tiny-webp's separate benchmark crate
+is MIT OR Apache-2.0. Consult upstream license texts.
