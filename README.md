@@ -31,7 +31,7 @@ to convert WebP to PNG/JPEG are rejected. The TypeScript wrapper avoids copying
 WebP input into WASM. Native hosts can call convert_resized(ptr, len, quality, size)
 with the same status-byte/result-allocation convention as convert.
 
-JPEG/PNG ? resized WebP uses png row decoding and zenjpeg baseline scanlines,
+JPEG/PNG -> resized WebP uses png row decoding and zune-jpeg baseline scanlines,
 integer box downscaling with premultiplied alpha, then OxideAV encoding (quality
 80 by default, effort 4, one thread). Source pixels are consumed in strips;
 only a destination image and one accumulator row are retained. Supported source
@@ -62,7 +62,7 @@ Neither metric includes JavaScript or total isolate memory.
 - npm.cmd run bench:decode: standalone OxideAV full-frame decode to native YUV/YUVA,
   avoiding an RGBA copy. Writes artifacts/oxideav-webp-memory/report.md.
 - npm.cmd run bench:raster (or bench:raster:oxide): streaming png row decoding and
-  zenjpeg scanline decoding at 12/24/48 MP, box resize to 800 pixels wide, then
+  zune-jpeg scanline decoding at 12/24/48 MP, box resize to 800 pixels wide, then
   OxideAV WebP quality 80 encoding. Output is validated with OxideAV decode.
   Four runs per mode: one warm-up and three measured. PNG input pixels are hashed
   against fixture-generator expectations. Progressive JPEG, CMYK, interlaced PNG,
@@ -98,6 +98,5 @@ src/codex/wasm-kernel/target, then run node --expose-gc scripts/benchmark-tiny-w
 ## Licenses
 
 oxideav-webp and oxideav-vp8: MIT. image and png: MIT OR Apache-2.0.
-The streaming JPEG decoder zenjpeg 0.8.4 is AGPL-3.0-only OR
-LicenseRef-Imazen-Commercial and is included in production. tiny-webp's
+The streaming JPEG decoder zune-jpeg is MIT OR Apache-2.0 OR Zlib. tiny-webp's
 separate benchmark crate is MIT OR Apache-2.0. Consult upstream license texts.

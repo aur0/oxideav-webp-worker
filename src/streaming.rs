@@ -1,4 +1,5 @@
 use std::io::Cursor;
+use zune_jpeg::{JpegDecoder, ScanlineReadStatus, ScanlineStatus, zune_core::bytestream::ZCursor};
 
 const MAX_SOURCE_PIXELS: u64 = 48_000_000;
 
@@ -136,17 +137,26 @@ pub(crate) fn convert(input: &[u8], quality: u32, size: u32) -> Result<Vec<u8>, 
     if input.starts_with(&[0xff, 0xd8]) {
         let (width, height) = baseline_dimensions(input)?;
         let mut resizer = Resizer::new(width, height, size)?;
-        let config = zenjpeg::decoder::Decoder::new();
-        let mut reader = config.scanline_reader(input).map_err(|e| e.to_string())?;
-        if reader.width() as usize != width || reader.height() as usize != height { return Err("JPEG dimensions changed during decode".into()); }
-        let stride = width * 3;
+        let mut decoder = JpegDecoder::new(ZCursor::new(input));
+        let mut scanlines = decoder.scanline_output();
+        if scanlines.start().map_err(|e| e.to_string())? != ScanlineStatus::Ready {
+            return Err("JPEG decoder did not become ready".into());
+        }
+        let stride = scanlines.output_row_bytes().ok_or("JPEG output row size is unavailable")?;
+        if stride != width * 3 { return Err("JPEG decoder did not produce RGB8 rows".into()); }
         let mut strip = vec![0u8; stride * 16];
-        while resizer.rows < height {
-            let count = (height - resizer.rows).min(16);
-            let decoded = reader.read_rows_rgb8(imgref::ImgRefMut::new(&mut strip[..stride * count], stride, count))
-                .map_err(|e| e.to_string())?;
-            if decoded == 0 { return Err("JPEG decoder ended early".into()); }
-            for row in strip[..stride * decoded].chunks_exact(stride) { resizer.row(row, 3)?; }
+        loop {
+            match scanlines.read_scanlines(&mut strip, stride).map_err(|e| e.to_string())? {
+                ScanlineReadStatus::RowsProcessed { rows } => {
+                    for row in strip[..stride * rows].chunks_exact(stride) { resizer.row(row, 3)?; }
+                }
+                ScanlineReadStatus::Complete => break,
+                ScanlineReadStatus::NeedMoreInput => return Err("JPEG decoder ended early".into()),
+                _ => return Err("Unexpected JPEG scanline decoder status".into()),
+            }
+        }
+        if scanlines.finish().map_err(|e| e.to_string())? != ScanlineStatus::Complete {
+            return Err("JPEG decode did not complete".into());
         }
         return resizer.finish(quality);
     }

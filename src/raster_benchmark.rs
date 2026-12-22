@@ -1,4 +1,5 @@
 use std::{io::Cursor, slice};
+use zune_jpeg::{JpegDecoder, ScanlineReadStatus, ScanlineStatus, zune_core::bytestream::ZCursor};
 
 // Streaming integer box downscale for benchmarking: one source strip, one
 // accumulator row, and the small destination. Alpha uses premultiplied sums.
@@ -100,20 +101,27 @@ fn run(input: &[u8], format: u32, operation: u32) -> Result<String, String> {
             sink.finish()
         }
         2 => {
-            let config = zenjpeg::decoder::Decoder::new();
-            let mut reader = config.scanline_reader(input).map_err(|e| e.to_string())?;
-            let width = reader.width() as usize;
-            let height = reader.height() as usize;
+            let mut decoder = JpegDecoder::new(ZCursor::new(input));
+            let mut reader = decoder.scanline_output();
+            if reader.start().map_err(|e| e.to_string())? != ScanlineStatus::Ready { return Err("JPEG decoder did not become ready".into()); }
+            let info = decoder.info().ok_or("JPEG dimensions are unavailable")?;
+            let width = info.width as usize;
+            let height = info.height as usize;
             let mut sink = Sink::new(width, height, pipeline)?;
-            let stride = width * 3;
+            let stride = reader.output_row_bytes().ok_or("JPEG output row size is unavailable")?;
+            if stride != width * 3 { return Err("JPEG decoder did not produce RGB8 rows".into()); }
             let mut strip = vec![0u8; stride * 16];
-            while sink.rows < height {
-                let count = (height - sink.rows).min(16);
-                let output = imgref::ImgRefMut::new(&mut strip[..stride * count], stride, count);
-                let decoded = reader.read_rows_rgb8(output).map_err(|e| e.to_string())?;
-                if decoded == 0 { return Err("JPEG decoder ended early".into()); }
-                for row in strip[..stride * decoded].chunks_exact(stride) { sink.row(row, 3)?; }
+            loop {
+                match reader.read_scanlines(&mut strip, stride).map_err(|e| e.to_string())? {
+                    ScanlineReadStatus::RowsProcessed { rows } => {
+                        for row in strip[..stride * rows].chunks_exact(stride) { sink.row(row, 3)?; }
+                    }
+                    ScanlineReadStatus::Complete => break,
+                    ScanlineReadStatus::NeedMoreInput => return Err("JPEG decoder ended early".into()),
+                    _ => return Err("Unexpected JPEG scanline decoder status".into()),
+                }
             }
+            if reader.finish().map_err(|e| e.to_string())? != ScanlineStatus::Complete { return Err("JPEG decode did not complete".into()); }
             sink.finish()
         }
         _ => Err("Unknown raster input format".into()),
