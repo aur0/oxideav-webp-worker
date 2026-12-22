@@ -1,7 +1,7 @@
 # Standalone Worker image converter
 
 Independent Rust WASM module with no Codex, Computer, network, or filesystem dependency.
-Supports PNG, JPEG, and WebP inputs and outputs. WebP encoding and decoding use
+Supports PNG and JPEG inputs and WebP output. WebP encoding uses
 oxideav-webp 0.3.2 and oxideav-vp8 0.2.9. PNG decoding/encoding uses image 0.25.10
 with its PNG feature; JPEG decode/encode uses libjpeg-turbo-rs 0.10.2. No native C dependencies.
 
@@ -14,7 +14,6 @@ Use the reusable TypeScript wrapper:
 
     import { imageConverter } from './image-converter';
     const webp = await imageConverter.convert(bytes, { format: 'webp', quality: 80, size: 1600 });
-    // Existing WebP inputs are returned unchanged without decoding.
     const smaller = await imageConverter.convert(bytes, { format: 'webp', size: 800 });
 
 The wrapper statically imports the module for Cloudflare Workers. Other hosts can
@@ -28,8 +27,10 @@ It preserves aspect ratio and never enlarges smaller images. For example, size
 1600 changes 4000?3000 to 1600?1200 but leaves 640?480 unchanged. Size and quality
 are ignored for existing WebP content, which passes through unchanged; requests
 to convert WebP to PNG/JPEG are rejected. The TypeScript wrapper avoids copying
-WebP input into WASM. Native hosts can call convert_resized(ptr, len, quality, size)
+input into WASM. Native hosts can call convert_resized(ptr, len, quality, size)
 with the same status-byte/result-allocation convention as convert.
+The streaming converter accepts PNG/JPEG inputs only and always creates a new
+WebP output; it does not accept or pass through WebP inputs.
 
 JPEG/PNG -> resized WebP uses png row decoding and libjpeg-turbo-rs baseline JPEG rows,
 integer box downscaling with premultiplied alpha, then OxideAV encoding (quality

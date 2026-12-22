@@ -117,7 +117,9 @@ pub(crate) fn convert(input: &[u8], quality: u32, size: u32) -> Result<Vec<u8>, 
     if input.is_empty() || input.len() > crate::MAX_INPUT_BYTES { return Err("Image input must be between 1 byte and 10 MB".into()); }
     if !(1..=100).contains(&quality) { return Err("Quality must be an integer from 1 to 100".into()); }
     if !(1..=16_383).contains(&size) { return Err("Size must be an integer from 1 to 16383".into()); }
-    if input.len() >= 12 && &input[..4] == b"RIFF" && &input[8..12] == b"WEBP" { return Ok(input.to_vec()); }
+    if input.len() >= 12 && &input[..4] == b"RIFF" && &input[8..12] == b"WEBP" {
+        return Err("WebP input is not accepted; upload PNG or JPEG to convert to WebP".into());
+    }
     if input.starts_with(b"\x89PNG\r\n\x1a\n") {
         let mut decoder = png::Decoder::new(Cursor::new(input));
         decoder.set_limits(png::Limits { bytes: 64 * 1024 * 1024 });
@@ -146,5 +148,5 @@ pub(crate) fn convert(input: &[u8], quality: u32, size: u32) -> Result<Vec<u8>, 
         if resizer.rows != height { return Err("JPEG decoder ended early".into()); }
         return resizer.finish(quality);
     }
-    Err("Streaming conversion supports PNG and baseline JPEG inputs; WebP inputs pass through unchanged".into())
+    Err("Streaming conversion supports PNG and baseline JPEG inputs; WebP inputs are rejected".into())
 }

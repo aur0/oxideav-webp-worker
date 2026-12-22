@@ -29,8 +29,8 @@ export default {
     }
 
     const contentType = request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
-    if (!contentType || !["image/png", "image/jpeg", "image/webp"].includes(contentType)) {
-      return json("Send a PNG, JPEG, or WebP image as the request body", 415);
+    if (!contentType || !["image/png", "image/jpeg"].includes(contentType)) {
+      return json("Send a PNG or JPEG image as the request body", 415);
     }
 
     const quality = Number(url.searchParams.get("quality") ?? "80");

@@ -1,8 +1,8 @@
 # Minimal WebP conversion Worker
 
-A no-database Cloudflare Worker example. It accepts a PNG, JPEG, or WebP body
-at `POST /convert` and returns WebP. Input is processed in memory and is not
-stored. WebP input is passed through unchanged by the converter.
+A no-database Cloudflare Worker example. It accepts PNG or JPEG bodies at
+`POST /convert` and returns newly encoded WebP. Input is processed in memory
+and is not stored; WebP inputs are rejected.
 
 ## Run locally
 
@@ -24,6 +24,7 @@ curl -X POST "http://localhost:8787/convert?quality=80&size=1280" \
 longest output edge without enlarging smaller images (range 1-16383). The
 converter enforces its own input, dimension, and memory limits; unsupported or
 invalid images receive a JSON error response.
+
 
 Deploy with `npm run deploy`. This example has no database, bucket, or other
 Cloudflare binding. The bundled WASM file is copied from the root project and

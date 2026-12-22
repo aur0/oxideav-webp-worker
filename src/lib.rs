@@ -50,7 +50,6 @@ pub unsafe extern "C" fn convert(ptr: *const u8, len: usize, format: u32, qualit
 }
 
 /// PNG/JPEG streaming resize to a caller-supplied longest-edge cap, then WebP.
-/// WebP inputs are passed through byte-for-byte without decoding.
 /// # Safety
 /// Input must name a readable allocation produced by this module.
 #[unsafe(no_mangle)]
@@ -71,13 +70,13 @@ fn convert_bytes(input: &[u8], format: u32, quality: u32) -> Result<Vec<u8>, Str
     if !(1..=3).contains(&format) { return Err("Unsupported output format".into()); }
     if !(1..=100).contains(&quality) { return Err("Quality must be an integer from 1 to 100".into()); }
     let input_format = image::guess_format(input).map_err(|e| e.to_string())?;
-    if !matches!(input_format, ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP) {
-        return Err("Supported inputs are PNG, JPEG, and WebP".into());
+    if input_format == ImageFormat::WebP {
+        return Err("WebP input is not accepted; upload PNG or JPEG to convert to WebP".into());
     }
-    let decoded = if input_format == ImageFormat::WebP {
-        return if format == 1 { Ok(input.to_vec()) }
-            else { Err("WebP inputs are passed through unchanged; conversion to PNG/JPEG is disabled".into()) };
-    } else if input_format == ImageFormat::Jpeg {
+    if !matches!(input_format, ImageFormat::Png | ImageFormat::Jpeg) {
+        return Err("Supported inputs are PNG and JPEG".into());
+    }
+    let decoded = if input_format == ImageFormat::Jpeg {
         let info = libjpeg_turbo_rs::probe(input).map_err(|e| e.to_string())?;
         check_dimensions(info.width as u32, info.height as u32)?;
         let jpeg = libjpeg_turbo_rs::decompress_to(input, libjpeg_turbo_rs::PixelFormat::Rgb)
@@ -182,15 +181,16 @@ mod tests {
     }
 
     #[test]
-    fn webp_preserves_transparency_and_passes_through_unchanged() {
+    fn webp_is_rejected_and_encoded_webp_preserves_transparency() {
         let webp = convert_bytes(&fixture(), 1, 80).unwrap();
         assert!(oxideav_webp::info(&webp).unwrap().has_alpha);
         let rgba = oxideav_webp::decode(&webp).unwrap().to_rgba8();
         assert!(rgba.chunks_exact(4).all(|pixel| pixel[3] == 128));
-        assert_eq!(convert_bytes(&webp, 1, 20).unwrap(), webp);
-        assert_eq!(streaming::convert(&webp, 80, 1).unwrap(), webp);
-        assert!(convert_bytes(&webp, 2, 80).is_err());
-        assert!(convert_bytes(&webp, 3, 80).is_err());
+        assert!(convert_bytes(&webp, 1, 20).unwrap_err().contains("WebP input is not accepted"));
+        assert!(streaming::convert(&webp, 80, 1).unwrap_err().contains("WebP input is not accepted"));
+        assert!(streaming::convert(&webp[..webp.len() - 1], 80, 1).unwrap_err().contains("WebP input is not accepted"));
+        assert!(convert_bytes(&webp, 2, 80).unwrap_err().contains("WebP input is not accepted"));
+        assert!(convert_bytes(&webp, 3, 80).unwrap_err().contains("WebP input is not accepted"));
     }
 
     #[test]
