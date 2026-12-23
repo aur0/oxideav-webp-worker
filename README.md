@@ -1,6 +1,5 @@
 # Standalone Worker image converter
 
-Independent Rust WASM module with no Codex, Computer, network, or filesystem dependency.
 Supports PNG and JPEG inputs and WebP output. WebP encoding uses
 oxideav-webp 0.3.2 and oxideav-vp8 0.2.9. PNG decoding/encoding uses image 0.25.10
 with its PNG feature; JPEG decode/encode uses libjpeg-turbo-rs 0.10.2. No native C dependencies.
