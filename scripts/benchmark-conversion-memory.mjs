@@ -12,7 +12,8 @@ const results = [];
 
 for (const inputPath of inputs) {
   const input = new Uint8Array(await readFile(inputPath));
-  const format = inputPath.toLowerCase().endsWith('.png') ? 1 : inputPath.toLowerCase().match(/\.jpe?g$/) ? 2 : 0;
+  const loweredPath = inputPath.toLowerCase();
+  const format = loweredPath.endsWith('.png') ? 1 : loweredPath.includes('progressive') && loweredPath.match(/\.jpe?g$/) ? 3 : loweredPath.match(/\.jpe?g$/) ? 2 : 0;
   if (!format) throw new Error(`Unsupported fixture extension: ${inputPath}`);
   const instance = await WebAssembly.instantiate(module, {});
   const wasm = instance.exports;
@@ -24,7 +25,7 @@ for (const inputPath of inputs) {
   const outLen = Number(packed & 0xffff_ffffn);
   const response = new Uint8Array(wasm.memory.buffer, outPtr, outLen);
   if (response[0] !== 0) throw new Error(`Conversion failed on ${inputPath}: ${new TextDecoder().decode(response.subarray(1))}`);
-  results.push({ fixture: basename(inputPath), format: format === 1 ? 'PNG' : 'JPEG', inputBytes: input.byteLength,
+  results.push({ fixture: basename(inputPath), format: format === 1 ? 'PNG' : format === 3 ? 'Progressive JPEG (buffered decode benchmark)' : 'Baseline JPEG', inputBytes: input.byteLength,
     requestedHeapPeakBytes: Number(wasm.heap_peak_bytes()), result: new TextDecoder().decode(response.subarray(1)) });
   wasm.dealloc(outPtr, outLen);
   wasm.dealloc(inputPtr, input.byteLength);

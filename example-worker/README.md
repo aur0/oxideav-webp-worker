@@ -22,7 +22,7 @@ curl -X POST "http://localhost:8787/convert?quality=80&size=1280" \
 
 `quality` defaults to 80 (range 1-100). `size` defaults to 1280 and caps the
 longest output edge without enlarging smaller images (range 1-16383). The
-converter enforces its own input, dimension, and memory limits; unsupported or
+converter enforces source dimension and memory limits; unsupported or
 invalid images receive a JSON error response.
 
 

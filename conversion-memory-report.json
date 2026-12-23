@@ -3,7 +3,7 @@
   "results": [
     {
       "fixture": "raster-12mp.jpg",
-      "format": "JPEG",
+      "format": "Baseline JPEG",
       "inputBytes": 700338,
       "requestedHeapPeakBytes": 11837386,
       "result": "{\"width\":4000,\"height\":3000,\"rows\":3000,\"pixelHash\":2166136261,\"outputBytes\":187000,\"outputWidth\":800,\"outputHeight\":600}"
@@ -17,7 +17,7 @@
     },
     {
       "fixture": "raster-24mp.jpg",
-      "format": "JPEG",
+      "format": "Baseline JPEG",
       "inputBytes": 2637773,
       "requestedHeapPeakBytes": 12601181,
       "result": "{\"width\":6000,\"height\":4000,\"rows\":4000,\"pixelHash\":2166136261,\"outputBytes\":156258,\"outputWidth\":800,\"outputHeight\":533}"
@@ -31,7 +31,7 @@
     },
     {
       "fixture": "raster-48mp.jpg",
-      "format": "JPEG",
+      "format": "Baseline JPEG",
       "inputBytes": 2437470,
       "requestedHeapPeakBytes": 13574518,
       "result": "{\"width\":8000,\"height\":6000,\"rows\":6000,\"pixelHash\":2166136261,\"outputBytes\":188514,\"outputWidth\":800,\"outputHeight\":600}"
@@ -42,6 +42,20 @@
       "inputBytes": 1398631,
       "requestedHeapPeakBytes": 12823255,
       "result": "{\"width\":8000,\"height\":6000,\"rows\":6000,\"pixelHash\":2166136261,\"outputBytes\":193036,\"outputWidth\":800,\"outputHeight\":600}"
+    },
+    {
+      "fixture": "raster-48mp-rgba.png",
+      "format": "PNG",
+      "inputBytes": 3508424,
+      "requestedHeapPeakBytes": 33621710,
+      "result": "{\"width\":8000,\"height\":6000,\"rows\":6000,\"pixelHash\":2166136261,\"outputBytes\":193516,\"outputWidth\":800,\"outputHeight\":600}"
+    },
+    {
+      "fixture": "raster-12mp-progressive.jpg",
+      "format": "Progressive JPEG (buffered decode benchmark)",
+      "inputBytes": 523029,
+      "requestedHeapPeakBytes": 54995348,
+      "result": "{\"width\":4000,\"height\":3000,\"rows\":3000,\"pixelHash\":2166136261,\"outputBytes\":182726,\"outputWidth\":800,\"outputHeight\":600}"
     }
   ]
 }

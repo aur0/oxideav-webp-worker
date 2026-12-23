@@ -1,109 +1,159 @@
-# Standalone Worker image converter
+# OxideAV WebP WASM converter
 
-Supports PNG and JPEG inputs and WebP output. WebP encoding uses
-oxideav-webp 0.3.2 and oxideav-vp8 0.2.9. PNG decoding/encoding uses image 0.25.10
-with its PNG feature; JPEG decode/encode uses libjpeg-turbo-rs 0.10.2. No native C dependencies.
+A Rust library compiled to WebAssembly for converting PNG and JPEG images to
+WebP. The repository also includes a minimal no-database Cloudflare Worker
+example in [`example-worker/`](./example-worker/).
 
-From apps/workspace-lab:
+## What it accepts and returns
 
-    npm.cmd run image:wasm
-    npm.cmd run test:images
+| Item | Behavior |
+| --- | --- |
+| Accepted input | PNG or JPEG |
+| Rejected input | WebP and other formats |
+| Output | Newly encoded WebP |
+| Storage | None; the example Worker processes the request in memory |
+| Encoded upload size | No application-level byte-size cap |
 
-Use the reusable TypeScript wrapper:
+## Resize and image limits
 
-    import { imageConverter } from './image-converter';
-    const webp = await imageConverter.convert(bytes, { format: 'webp', quality: 80, size: 1600 });
-    const smaller = await imageConverter.convert(bytes, { format: 'webp', size: 800 });
+The streaming conversion path is used by the example Worker.
 
-The wrapper statically imports the module for Cloudflare Workers. Other hosts can
-instantiate the .wasm with empty imports. Allocate/copy input using alloc, then
-call convert(pointer, length, format, quality). Format IDs: WebP=1, PNG=2, JPEG=3.
-The returned u64 is (pointer << 32) | length. Result byte 0 is status: 0 followed
-by encoded bytes, or 1 followed by a UTF-8 error. Release both allocations with dealloc.
+| Setting | Limit / behavior |
+| --- | --- |
+| Source dimensions | At most 16,383 px on either side |
+| Source pixel count | At most 48 megapixels |
+| Progressive JPEG source pixels | At most 12 megapixels |
+| Output size | Caller-selected maximum longest edge, 1–16,383 px |
+| Upscaling | Never; smaller images keep their original dimensions |
+| Output pixel count | No separate cap; it cannot exceed source pixels because images are not enlarged |
+| Quality | Integer from 1 to 100; the Worker defaults to 80 |
+| Upload bytes | No explicit converter or example-Worker byte-size cap |
 
-For WebP output, size is a required caller-supplied longest-edge cap (1?16383).
-It preserves aspect ratio and never enlarges smaller images. For example, size
-1600 changes 4000?3000 to 1600?1200 but leaves 640?480 unchanged. Size and quality
-are ignored for existing WebP content, which passes through unchanged; requests
-to convert WebP to PNG/JPEG are rejected. The TypeScript wrapper avoids copying
-input into WASM. Native hosts can call convert_resized(ptr, len, quality, size)
-with the same status-byte/result-allocation convention as convert.
-The streaming converter accepts PNG/JPEG inputs only and always creates a new
-WebP output; it does not accept or pass through WebP inputs.
+For example, a 4000 × 3000 image with `size=1600` becomes 1600 × 1200. A
+640 × 480 image with the same setting stays 640 × 480. `size=1600` is an
+example request, not a fixed project-wide output size.
 
-JPEG/PNG -> resized WebP uses png row decoding and libjpeg-turbo-rs baseline JPEG rows,
-integer box downscaling with premultiplied alpha, then OxideAV encoding (quality
-80 by default, effort 4, one thread). Source pixels are consumed in strips;
-only a destination image and one accumulator row are retained. Supported source
-size: up to 48 MP, dimension at most 16383, encoded input at most 10 MB. Output
-is limited to 4 MP for opaque content and 1 MP for actual transparent output.
-The transparency guard runs before allocating the encoder's large working buffers;
-it rejects an oversized request instead of silently reducing the requested size.
-Memory increases with the requested destination dimensions;
-those caps do not guarantee a whole-Worker memory bound for every size/content.
-Progressive/multi-scan/CMYK JPEG, interlaced PNG, and animated PNG are rejected
-before entering an unsupported buffered decode path. Grayscale, grayscale+alpha,
-RGB/RGBA, and expanded palette PNGs are supported, with 16-bit input reduced to 8-bit.
-Orientation and metadata are not preserved or applied.
+The byte-size row means this code does not impose a file-size threshold; it
+does not promise unlimited requests or override hosting/runtime request limits.
+The decoder and requested output still consume memory, so large images or large
+requested output dimensions can exceed a Worker runtime's available memory.
 
-The legacy convert export and PNG/JPEG output branches retain the 4 MP
-full-resolution limit for compatibility. The TypeScript WebP route always uses
-convert_resized. Screenshot callers select size 1280 explicitly.
+## Run the example Worker
 
-## Benchmarks
+```sh
+cd example-worker
+npm install
+npm run dev
+```
 
-All benchmarks are local Node/V8 tests, not deployed Worker measurements.
-Requested heap counts exclude allocator overhead, stack, and transient internal
-reallocation copies. WASM capacity is a retained high-water mark, not live heap.
-Neither metric includes JavaScript or total isolate memory.
+The example endpoint is `POST /convert`. Its defaults are `quality=80` and
+`size=1280`; both can be overridden with query parameters.
 
-- npm.cmd run bench:images: instrumented PNG-to-WebP memory tests, with production
-  timings measured separately. Writes artifacts/image-wasm-benchmark/report.md.
-- npm.cmd run bench:decode: standalone OxideAV full-frame decode to native YUV/YUVA,
-  avoiding an RGBA copy. Writes artifacts/oxideav-webp-memory/report.md.
-- npm.cmd run bench:raster (or bench:raster:oxide): streaming png and
-  libjpeg-turbo-rs JPEG row decoding at 12/24/48 MP, box resize to 800 pixels wide, then
-  OxideAV WebP quality 80 encoding. Output is validated with OxideAV decode.
-  Four runs per mode: one warm-up and three measured. PNG input pixels are hashed
-  against fixture-generator expectations. Progressive JPEG, CMYK, interlaced PNG,
-  and photographic fixtures are not covered. Reports use raster or raster-oxide
-  prefixes under artifacts/image-wasm-benchmark.
+```sh
+curl -X POST "http://localhost:8787/convert?quality=80&size=1280" \
+  -H "Content-Type: image/jpeg" \
+  --data-binary "@photo.jpg" \
+  --output photo.webp
+```
 
-- To measure complete JPEG-to-WebP and PNG-to-WebP conversion memory, run
-  `node scripts/build-conversion-memory-wasm.mjs`, then
-  `node scripts/benchmark-conversion-memory.mjs <input.jpg> <input.png> [... fixtures]`.
-  This uses the same 800px box resize and WebP encode pipeline for each input,
-  and writes `conversion-memory-report.json`. Peak is requested Rust allocator
-  bytes, not total Cloudflare isolate RAM or retained WASM linear-memory capacity.
+Deploy the example with `npm run deploy` from `example-worker/`. It needs no
+database, bucket, or other Cloudflare binding. See the
+[`example-worker README`](./example-worker/README.md) for details.
 
-The raster benchmark uses one source strip and one premultiplied-alpha accumulator
-row plus the small destination. It averages integer pixel bins, not Lanczos.
-The row/scanline resize path is now used in production through convert_resized.
-Raster/decode benchmarks expect fixtures from the 48 MP stress test. Historical
-comparison reports retain the names of the libraries and versions actually tested.
+## Use the WASM from TypeScript
 
-The optional local 48 MP full-frame stress test uses a separate module:
+The main application wrapper uses a static WASM import:
 
-`npm.cmd run bench:webp:jpeg` tests same-resolution WebP to JPEG quality 80
-at 4, 6, 8, 10, 12, 24, and 48 MP, with and without real transparency.
-Each fixture runs twice on a fresh instance; Chromium independently validates
-output JPEG decoding and dimensions. Results are saved to `webp-jpeg-report.md`
-and `webp-jpeg-results.json`. This uses the benchmark-only 48 MP module;
-production limits are unchanged. Lossless WebP and animation are not covered.
+```ts
+import { imageConverter } from "./image-converter";
 
-    node scripts/build-image-wasm.mjs --large-images
-    node --expose-gc scripts/benchmark-large-image-wasm.mjs
+const webp = await imageConverter.convert(bytes, {
+  format: "webp",
+  quality: 80,
+  size: 1600,
+});
+```
 
-That build raises the pixel limit to 48 MP and PNG/JPEG decoder allocation budget
-to 1 GiB solely in worker_image_converter_large_benchmark.wasm; it never replaces
-the production module. This full-frame path exceeds the 128 MB Worker budget.
+Other hosts can instantiate the module with empty imports. The Rust exports
+`alloc`, `dealloc`, `convert`, and `convert_resized`. The resized entry point
+accepts PNG/JPEG bytes, quality, and a longest-edge size. It returns a packed
+`u64` containing pointer and length; the first returned byte is `0` for image
+bytes or `1` for a UTF-8 error. Release input and output allocations with
+`dealloc`.
 
-A separate artifacts/tiny-webp-memory crate contains the historical tiny-webp
-encoder comparison. Build it for wasm32-unknown-unknown with target directory
-src/codex/wasm-kernel/target, then run node --expose-gc scripts/benchmark-tiny-webp.mjs.
+## Conversion details
 
-## Licenses
+| Area | Implementation |
+| --- | --- |
+| PNG | `png` row decoder; palette expansion and 16-bit-to-8-bit conversion supported |
+| JPEG | `libjpeg-turbo-rs` RGB row callback for baseline; progressive JPEGs decoded as a full RGB frame |
+| Resize | Integer box downscale with premultiplied-alpha accumulation |
+| WebP encode | `oxideav-webp` / `oxideav-vp8`, one thread |
 
-oxideav-webp and oxideav-vp8: MIT. image and png: MIT OR Apache-2.0.
-The JPEG decoder/encoder libjpeg-turbo-rs is MIT OR Apache-2.0. tiny-webp's separate benchmark crate
-is MIT OR Apache-2.0. Consult upstream license texts.
+Progressive JPEGs are accepted up to 12 MP because their full-frame decode uses
+more memory; baseline JPEGs retain the 48 MP source cap and row-by-row path.
+CMYK JPEG, unsupported multi-scan JPEG, interlaced PNG, and animated PNG are
+rejected.
+EXIF orientation and metadata are not applied or preserved.
+
+## Build and basic verification
+
+Build the standalone WASM module with:
+
+```sh
+cargo build --target wasm32-unknown-unknown --release
+```
+
+Typecheck and run the Worker example with:
+
+```sh
+cd example-worker
+npm install
+npm run typecheck
+npm run dev
+```
+
+## Memory benchmarks
+
+The committed [`conversion-memory-report.json`](./conversion-memory-report.json)
+records 12/24/48 MP baseline JPEG and PNG conversions, a 48 MP transparent PNG,
+and a 12 MP progressive JPEG. These fixtures use an 800 px resize and WebP encode.
+
+| Fixture | Decode path in benchmark | Peak requested WASM heap |
+| --- | --- | ---: |
+| 12 MP baseline JPEG | Row-by-row | 11.84 MB |
+| 12 MP progressive JPEG | Full-frame RGB buffer | 55.00 MB |
+| 48 MP transparent PNG | Row-by-row | 33.62 MB |
+
+The progressive result uses `libjpeg-turbo-rs::decompress_to`, which is also the
+production progressive-JPEG decode path. The progressive fixture is generated from the baseline 12 MP
+JPEG with:
+
+```sh
+cargo run --example make_progressive_jpeg -- input.jpg progressive.jpg
+node scripts/benchmark-conversion-memory.mjs progressive.jpg
+```
+
+To rebuild and rerun with your own PNG/JPEG fixtures:
+
+```sh
+node scripts/build-conversion-memory-wasm.mjs
+node scripts/benchmark-conversion-memory.mjs input.jpg input.png
+```
+
+The report measures requested Rust/WASM allocator peak bytes for full decode,
+resize, and WebP encoding. It excludes stack, JavaScript, retained linear-memory
+capacity, and Worker runtime overhead; it is not total Cloudflare isolate RAM.
+
+Other historical and stress benchmarks are described in the scripts and
+artifact notes. They are local measurements, not deployed Worker measurements.
+
+## Dependencies and licenses
+
+| Component | Purpose | License |
+| --- | --- | --- |
+| `libjpeg-turbo-rs` | JPEG decode and encode | MIT OR Apache-2.0 |
+| `image`, `png` | PNG decode and encode | MIT OR Apache-2.0 |
+| `oxideav-webp`, `oxideav-vp8` | WebP encode/decode primitives | MIT |
+
+Check the license files and metadata for the exact versions before redistribution.

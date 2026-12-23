@@ -8,11 +8,7 @@ mod memory_metrics;
 #[cfg(feature = "benchmark-raster")]
 mod raster_benchmark;
 
-const MAX_INPUT_BYTES: usize = 10_000_000;
-#[cfg(not(feature = "benchmark-large-images"))]
-const MAX_PIXELS: u64 = 4_000_000;
-#[cfg(feature = "benchmark-large-images")]
-const MAX_PIXELS: u64 = 48_000_000;
+const MAX_SOURCE_PIXELS: u64 = 48_000_000;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn alloc(len: usize) -> *mut u8 {
@@ -64,9 +60,7 @@ pub unsafe extern "C" fn convert_resized(ptr: *const u8, len: usize, quality: u3
 }
 
 fn convert_bytes(input: &[u8], format: u32, quality: u32) -> Result<Vec<u8>, String> {
-    if input.is_empty() || input.len() > MAX_INPUT_BYTES {
-        return Err("Image input must be between 1 byte and 10 MB".into());
-    }
+    if input.is_empty() { return Err("Image input must not be empty".into()); }
     if !(1..=3).contains(&format) { return Err("Unsupported output format".into()); }
     if !(1..=100).contains(&quality) { return Err("Quality must be an integer from 1 to 100".into()); }
     let input_format = image::guess_format(input).map_err(|e| e.to_string())?;
@@ -129,8 +123,8 @@ fn convert_bytes(input: &[u8], format: u32, quality: u32) -> Result<Vec<u8>, Str
 
 fn check_dimensions(width: u32, height: u32) -> Result<(), String> {
     if width == 0 || height == 0 || width > 16_383 || height > 16_383 ||
-        u64::from(width) * u64::from(height) > MAX_PIXELS {
-        return Err(format!("Image exceeds the {} megapixel conversion limit or dimension limit", MAX_PIXELS / 1_000_000));
+        u64::from(width) * u64::from(height) > MAX_SOURCE_PIXELS {
+        return Err("Image exceeds the 48 megapixel source limit or dimension limit".into());
     }
     Ok(())
 }
@@ -209,8 +203,8 @@ mod tests {
     #[test]
     fn streaming_jpeg_resize_and_rejection_before_buffered_fallback() {
         let image = image::RgbImage::from_pixel(160, 100, image::Rgb([80, 100, 120]));
-        let mut jpeg = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new(&mut jpeg).encode_image(&image).unwrap();
+        let mut jpeg = libjpeg_turbo_rs::Encoder::new(image.as_raw(), 160, 100,
+            libjpeg_turbo_rs::PixelFormat::Rgb).quality(80).encode().unwrap();
         let output = streaming::convert(&jpeg, 80, 80).unwrap();
         let info = oxideav_webp::info(&output).unwrap();
         assert_eq!((info.width, info.height), (80, 50));
@@ -221,9 +215,22 @@ mod tests {
     }
 
     #[test]
-    fn transparent_output_is_rejected_before_large_encoder_allocations() {
+    fn streaming_progressive_jpeg_conversion() {
+        let image = image::RgbImage::from_pixel(160, 100, image::Rgb([80, 100, 120]));
+        let pixels = image.into_raw();
+        let progressive = libjpeg_turbo_rs::Encoder::new(&pixels, 160, 100,
+            libjpeg_turbo_rs::PixelFormat::Rgb).quality(80).progressive(true).encode().unwrap();
+        let output = streaming::convert(&progressive, 80, 80).unwrap();
+        let info = oxideav_webp::info(&output).unwrap();
+        assert_eq!((info.width, info.height), (80, 50));
+    }
+
+    #[test]
+    fn transparent_output_over_one_megapixel_is_encoded() {
         let image = DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(1600, 1200, image::Rgba([60, 90, 120, 128])));
         let mut png = Cursor::new(Vec::new()); image.write_to(&mut png, ImageFormat::Png).unwrap();
-        assert!(streaming::convert(&png.into_inner(), 80, 1600).unwrap_err().contains("1 megapixel memory limit"));
+        let output = streaming::convert(&png.into_inner(), 80, 1600).unwrap();
+        let info = oxideav_webp::info(&output).unwrap();
+        assert_eq!((info.width, info.height), (1600, 1200));
     }
 }

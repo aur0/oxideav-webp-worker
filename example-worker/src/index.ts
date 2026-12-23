@@ -39,9 +39,7 @@ export default {
     if (!Number.isInteger(size) || size < 1 || size > 16_383) return json("size must be 1-16383", 400);
 
     const input = new Uint8Array(await request.arrayBuffer());
-    if (input.byteLength === 0 || input.byteLength > 10_000_000) {
-      return json("Image body must be between 1 byte and 10 MB", 413);
-    }
+    if (input.byteLength === 0) return json("Image body must not be empty", 400);
 
     const wasm = await converter();
     const inputPointer = wasm.alloc(input.byteLength);

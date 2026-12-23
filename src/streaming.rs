@@ -2,6 +2,7 @@ use std::io::Cursor;
 use libjpeg_turbo_rs::for_each_rgb_row;
 
 const MAX_SOURCE_PIXELS: u64 = 48_000_000;
+const MAX_PROGRESSIVE_PIXELS: u64 = 12_000_000;
 
 struct Resizer {
     width: usize,
@@ -23,9 +24,6 @@ impl Resizer {
         let (out_width, out_height) = if width >= height {
             (edge, (height * edge / width).max(1))
         } else { ((width * edge / height).max(1), edge) };
-        if out_width as u64 * out_height as u64 > crate::MAX_PIXELS {
-            return Err(format!("Output exceeds the {} megapixel limit; request a smaller size", crate::MAX_PIXELS / 1_000_000));
-        }
         Ok(Self { width, height, out_width, out_height, rows: 0, current_y: 0,
             sums: vec![[0; 5]; out_width], output: vec![0; out_width * out_height * 4] })
     }
@@ -61,10 +59,6 @@ impl Resizer {
     fn finish(mut self, quality: u32) -> Result<Vec<u8>, String> {
         if self.rows != self.height { return Err("Not every source row was decoded".into()); }
         self.flush();
-        if self.out_width as u64 * self.out_height as u64 > 1_000_000 &&
-            self.output.chunks_exact(4).any(|pixel| pixel[3] != 255) {
-            return Err("Transparent WebP output exceeds the 1 megapixel memory limit; request a smaller size".into());
-        }
         let options = oxideav_webp::EncodeOptions::default().with_quality(quality as f32).with_threads(1);
         oxideav_webp::encode_rgba8(self.out_width as u32, self.out_height as u32,
             &self.output, &options).map_err(|e| e.to_string())
@@ -113,8 +107,33 @@ pub(super) fn baseline_dimensions(input: &[u8]) -> Result<(usize, usize), String
     Err("JPEG is missing its first scan".into())
 }
 
+fn progressive_dimensions(input: &[u8]) -> Result<Option<(usize, usize)>, String> {
+    let mut offset = 2usize;
+    while offset < input.len() {
+        if input[offset] != 0xff { return Err("Invalid JPEG marker".into()); }
+        while offset < input.len() && input[offset] == 0xff { offset += 1; }
+        let marker = *input.get(offset).ok_or("Truncated JPEG marker")?;
+        offset += 1;
+        if marker == 0xda || marker == 0xd9 { return Ok(None); }
+        if marker == 0x01 || (0xd0..=0xd7).contains(&marker) { continue; }
+        let len = u16::from_be_bytes(input.get(offset..offset + 2).ok_or("Truncated JPEG segment")?.try_into().unwrap()) as usize;
+        if len < 2 { return Err("Invalid JPEG segment length".into()); }
+        let data = input.get(offset + 2..offset + len).ok_or("Truncated JPEG segment")?;
+        if marker == 0xc2 {
+            if data.len() < 6 || data[0] != 8 || ![1, 3].contains(&(data[5] as usize)) {
+                return Err("Progressive JPEG must be 8-bit grayscale or YCbCr".into());
+            }
+            return Ok(Some((u16::from_be_bytes([data[3], data[4]]) as usize,
+                u16::from_be_bytes([data[1], data[2]]) as usize)));
+        }
+        if (0xc0..=0xcf).contains(&marker) && ![0xc4, 0xc8, 0xcc].contains(&marker) { return Ok(None); }
+        offset += len;
+    }
+    Ok(None)
+}
+
 pub(crate) fn convert(input: &[u8], quality: u32, size: u32) -> Result<Vec<u8>, String> {
-    if input.is_empty() || input.len() > crate::MAX_INPUT_BYTES { return Err("Image input must be between 1 byte and 10 MB".into()); }
+    if input.is_empty() { return Err("Image input must not be empty".into()); }
     if !(1..=100).contains(&quality) { return Err("Quality must be an integer from 1 to 100".into()); }
     if !(1..=16_383).contains(&size) { return Err("Size must be an integer from 1 to 16383".into()); }
     if input.len() >= 12 && &input[..4] == b"RIFF" && &input[8..12] == b"WEBP" {
@@ -137,6 +156,16 @@ pub(crate) fn convert(input: &[u8], quality: u32, size: u32) -> Result<Vec<u8>, 
         return resizer.finish(quality);
     }
     if input.starts_with(&[0xff, 0xd8]) {
+        if let Some((width, height)) = progressive_dimensions(input)? {
+            if width == 0 || height == 0 || width > 16_383 || height > 16_383 || width as u64 * height as u64 > MAX_PROGRESSIVE_PIXELS {
+                return Err("Progressive JPEG exceeds the 12 megapixel limit or dimension limit".into());
+            }
+            let decoded = libjpeg_turbo_rs::decompress_to(input, libjpeg_turbo_rs::PixelFormat::Rgb).map_err(|e| e.to_string())?;
+            if decoded.width as usize != width || decoded.height as usize != height { return Err("JPEG dimensions changed during decode".into()); }
+            let mut resizer = Resizer::new(width, height, size)?;
+            for row in decoded.data.chunks_exact(width * 3) { resizer.row(row, 3)?; }
+            return resizer.finish(quality);
+        }
         let (width, height) = baseline_dimensions(input)?;
         let mut resizer = Resizer::new(width, height, size)?;
         let mut row_error = None;

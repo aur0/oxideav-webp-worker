@@ -113,6 +113,17 @@ fn run(input: &[u8], format: u32, operation: u32) -> Result<String, String> {
             if let Some(error) = sink_error { return Err(error); }
             sink.finish()
         }
+        // Benchmark-only fallback representative for progressive JPEGs. The
+        // decoder returns a full RGB frame, unlike format 2's scanline path.
+        3 => {
+            let decoded = libjpeg_turbo_rs::decompress_to(input, libjpeg_turbo_rs::PixelFormat::Rgb)
+                .map_err(|e| e.to_string())?;
+            let width = decoded.width;
+            let height = decoded.height;
+            let mut sink = Sink::new(width, height, pipeline)?;
+            for row in decoded.data.chunks_exact(width * 3) { sink.row(row, 3)?; }
+            sink.finish()
+        }
         _ => Err("Unknown raster input format".into()),
     }
 }
