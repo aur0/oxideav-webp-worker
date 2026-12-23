@@ -14,6 +14,21 @@ example in [`example-worker/`](./example-worker/).
 | Storage | None; the example Worker processes the request in memory |
 | Encoded upload size | No application-level byte-size cap |
 
+## Format support
+
+| Input or feature | Support | Notes |
+| --- | :---: | --- |
+| PNG | Yes | Includes grayscale, RGB, alpha, palette expansion, and 16-bit-to-8-bit conversion |
+| Baseline JPEG | Yes | Grayscale or YCbCr; row-by-row decode; up to 48 MP |
+| Progressive JPEG | Yes | Full-frame decode; up to 12 MP due to higher memory use |
+| CMYK JPEG | No | Rejected |
+| Other/multi-scan JPEG variants | No | Except supported progressive JPEGs above |
+| Interlaced PNG | No | Rejected |
+| Animated PNG (APNG) | No | Rejected |
+| WebP or other input formats | No | Inputs must be PNG or JPEG |
+| WebP output | Yes | Newly encoded from accepted PNG/JPEG input |
+| EXIF orientation / metadata preservation | No | Orientation is not applied; metadata is not copied |
+
 ## Resize and image limits
 
 The streaming conversion path is used by the example Worker.
