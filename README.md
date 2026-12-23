@@ -18,7 +18,7 @@ example in [`example-worker/`](./example-worker/).
 
 | Input or feature | Support | Notes |
 | --- | :---: | --- |
-| PNG | Yes | Includes grayscale, RGB, alpha, palette expansion, and 16-bit-to-8-bit conversion |
+| PNG | Yes | Up to 48 MP; includes grayscale, RGB, alpha, palette expansion, and 16-bit-to-8-bit conversion |
 | Baseline JPEG | Yes | Grayscale or YCbCr; row-by-row decode; up to 48 MP |
 | Progressive JPEG | Yes | Full-frame decode; up to 12 MP due to higher memory use |
 | CMYK JPEG | No | Rejected |
